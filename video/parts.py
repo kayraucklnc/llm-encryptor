@@ -1,12 +1,9 @@
-"""Shapes, colours and layout shared by the explainer scene."""
+"""Shapes, colours and layout shared by the explainer scenes."""
 
 from __future__ import annotations
 
 import itertools
-import json
 import textwrap
-from dataclasses import dataclass
-from pathlib import Path
 
 import numpy as np
 from manim import (
@@ -19,8 +16,8 @@ from manim import (
     ArcBetweenPoints,
     Circle,
     Dot,
-    ImageMobject,
     Line,
+    MarkupText,
     Rectangle,
     RegularPolygon,
     RoundedRectangle,
@@ -28,62 +25,61 @@ from manim import (
     Triangle,
     VGroup,
 )
-from manim.constants import RESAMPLING_ALGORITHMS
 
 BG = "#0A0E1A"
 AMBER = "#FFB547"  # the secret, readable
-CYAN = "#3DDCFF"  # encrypted bits, and the point they make
-MAGENTA = "#FF4FA0"  # the tag
-PURPLE = "#A78BFA"  # the model
-GOLD = "#FFD166"  # the password
+CYAN = "#3DDCFF"  # locked bits, and the spot they make
+MAGENTA = "#FF4FA0"  # the fingerprint
+PURPLE = "#A78BFA"  # the AI model
+GOLD = "#FFD166"  # the password and its key stream
 GREEN = "#4ADE80"
+RED = "#F87171"
 INK = "#E8ECF4"
+SOFT = "#AAB2C5"
 MUTED = "#6B7280"
+FREE = "#8A93A6"  # words that carry nothing
 PANEL = "#141B2D"
-PANEL_ALT = "#1A2338"
+PANEL_ALT = "#1B2438"
 EDGE = "#2C3752"
 
 SANS = "Avenir Next"
 MONO = "Menlo"
 
-# Where things sit while the model writes (and, later, reads).
-BITS_Y = 3.4
-BAR_X, BAR_W = -0.35, 0.8
-BAR_TOP, BAR_BOT = 2.45, -3.05
-BAR_H = BAR_TOP - BAR_BOT
-MODEL_AT = np.array([-5.65, -0.3, 0])
-CHIP_RIGHT = -1.25
-BUBBLE_LEFT, BUBBLE_TOP, BUBBLE_W = 0.75, 2.45, 5.9
-GRID_SIDE = 64  # 64 x 64 = the 4096 listed words
+CAPTION_Y = 3.45
+BITS_Y = 2.7
+MAP_Y = 2.0
+LINE_LEFT, LINE_RIGHT = -6.0, 6.0
+LINE_W = LINE_RIGHT - LINE_LEFT
+BAR_Y, BAR_H = 0.85, 0.85
+CHIPS_Y = -0.55
+MODEL_AT = np.array([-6.05, CHIPS_Y, 0])
+BUBBLE_TOP = -1.35
+BUBBLE_LEFT, BUBBLE_W = -6.4, 12.8
+PHONE_X = 4.6
 
 
-@dataclass(frozen=True)
-class Trace:
-    secret: str
-    text: str
-    opening: str
-    packed: str
-    sealed: str
-    tag_bits: int
-    words: list[dict]
-    steps: list[dict]
-
-    @property
-    def tokens(self) -> list[str]:
-        return [next(o["token"] for o in s["options"] if o["chosen"]) for s in self.steps]
+def caption(markup: str) -> MarkupText:
+    text = MarkupText(markup, font=SANS, font_size=30, color=INK)
+    if text.width > 13.2:
+        text.scale_to_fit_width(13.2)
+    return text.move_to([0, CAPTION_Y, 0])
 
 
-def load_trace() -> Trace:
-    raw = json.loads(Path(__file__).with_name("trace.json").read_text())
-    keys = Trace.__dataclass_fields__
-    trace = Trace(**{k: v for k, v in raw.items() if k in keys})
-    assert " ".join((trace.opening + "".join(trace.tokens)).split()) == " ".join(trace.text.split())
-    return trace
+def tint(text: str, color: str) -> str:
+    return f'<span foreground="{color}">{text}</span>'
 
 
-def y_of(point: float) -> float:
-    """Height on the bar of a point in [0, 1): 0 at the top."""
-    return BAR_TOP - point * BAR_H
+def label(text: str, color: str = SOFT, size: int = 20) -> Text:
+    return Text(text, font=SANS, font_size=size, color=color)
+
+
+def bits_text(bits: str, color: str, size: int = 30) -> Text:
+    return Text(bits, font=MONO, font_size=size, color=color)
+
+
+def x_of(point: float) -> float:
+    """Where a number between 0 and 1 sits on the long line."""
+    return LINE_LEFT + point * LINE_W
 
 
 def key_icon(color: str = GOLD) -> VGroup:
@@ -96,6 +92,18 @@ def key_icon(color: str = GOLD) -> VGroup:
         Line(end + LEFT * 0.16, end + LEFT * 0.16 + DOWN * 0.13, color=color, stroke_width=7),
     )
     return VGroup(ring, shaft, teeth)
+
+
+def password_pill(password: str) -> VGroup:
+    key = key_icon().scale(0.7)
+    text = Text(password, font=MONO, font_size=24, color=GOLD).next_to(key, RIGHT, buff=0.2)
+    box = RoundedRectangle(
+        width=key.width + text.width + 0.7, height=0.62, corner_radius=0.31, color=GOLD, stroke_width=2
+    ).set_fill(GOLD, 0.08)
+    box.move_to(VGroup(key, text))
+    pill = VGroup(box, key, text)
+    pill.key = key  # type: ignore[attr-defined]
+    return pill
 
 
 def model_icon(color: str = PURPLE, scale: float = 1.0) -> VGroup:
@@ -131,7 +139,7 @@ def eye_icon() -> VGroup:
     return eye
 
 
-def phone(width: float = 3.7, height: float = 6.9) -> VGroup:
+def phone(width: float = 3.7, height: float = 6.6) -> VGroup:
     body = RoundedRectangle(
         width=width, height=height, corner_radius=0.42, color=EDGE, stroke_width=4
     ).set_fill(PANEL, 0.55)
@@ -141,7 +149,7 @@ def phone(width: float = 3.7, height: float = 6.9) -> VGroup:
     return VGroup(body, notch).set_z_index(-1)
 
 
-def bubble_around(mob, color: str, fill: float = 0.14, buff: float = 0.26) -> RoundedRectangle:
+def bubble_around(mob, color: str, fill: float = 0.12, buff: float = 0.24) -> RoundedRectangle:
     box = RoundedRectangle(
         width=mob.width + 2 * buff,
         height=mob.height + 2 * buff,
@@ -152,26 +160,19 @@ def bubble_around(mob, color: str, fill: float = 0.14, buff: float = 0.26) -> Ro
     return box.set_fill(color, fill).move_to(mob)
 
 
-def secret_bubble(secret: str) -> VGroup:
-    words = Text(secret, font=SANS, font_size=40, color=AMBER, weight="SEMIBOLD")
+def secret_bubble(secret: str, size: int = 40) -> VGroup:
+    words = Text(secret, font=SANS, font_size=size, color=AMBER, weight="SEMIBOLD")
     return VGroup(bubble_around(words, AMBER), words)
 
 
-def lines_of(text: str, width: int = 25) -> str:
-    return "\n".join(textwrap.wrap(" ".join(text.split()), width))
-
-
-def cover_text(text: str) -> Text:
-    """The visible text laid out in lines, every glyph its own piece."""
-    cover = Text(lines_of(text), font=SANS, font_size=34, line_spacing=0.9, color=INK)
-    cover.scale_to_fit_width(BUBBLE_W - 0.55)
-    return cover.move_to(
-        [BUBBLE_LEFT + 0.28 + cover.width / 2, BUBBLE_TOP - 0.3 - cover.height / 2, 0]
-    )
+def cover_text(text: str, width: int, size: int = 30) -> Text:
+    """The visible text in lines of about ``width`` letters; every glyph is its own piece."""
+    lines = "\n".join(textwrap.wrap(" ".join(text.split()), width))
+    return Text(lines, font=SANS, font_size=size, line_spacing=0.85, color=INK)
 
 
 def glyph_ranges(pieces: list[str]) -> list[range]:
-    """Which glyphs of the laid-out text each piece of it is (glyphs skip spaces)."""
+    """Which glyphs of the laid-out text each piece is (glyphs skip spaces)."""
     ranges, at = [], 0
     for piece in pieces:
         size = len("".join(piece.split()))
@@ -180,73 +181,47 @@ def glyph_ranges(pieces: list[str]) -> list[range]:
     return ranges
 
 
-def bit_row(bits: str, tag_bits: int, width: float = 12.6) -> Text:
-    row = Text(bits[:tag_bits] + " " + bits[tag_bits:], font=MONO, font_size=30)
-    row.scale_to_fit_width(width)
-    for i, glyph in enumerate(row):
-        glyph.set_color(MAGENTA if i < tag_bits else CYAN)
-    return row
-
-
-def chip(token: str, color: str = INK, size: int = 24) -> VGroup:
-    label = Text(token.strip() or "·", font=SANS, font_size=size, color=color)
+def chip(token: str, color: str = INK, size: int = 26) -> VGroup:
+    text = Text(token.strip() or "·", font=SANS, font_size=size, color=color)
     box = RoundedRectangle(
-        width=max(label.width + 0.32, 0.5),
-        height=0.4,
-        corner_radius=0.12,
-        color=EDGE,
-        stroke_width=2,
+        width=max(text.width + 0.34, 0.55), height=0.5, corner_radius=0.14, color=EDGE, stroke_width=2
     ).set_fill(PANEL, 0.95)
-    label.move_to(box)
-    return VGroup(box, label)
+    text.move_to(box)
+    return VGroup(box, text)
 
 
-def bar_frame() -> Rectangle:
-    frame = Rectangle(width=BAR_W, height=BAR_H, color=INK, stroke_width=2.5)
-    return frame.set_fill(PANEL, 1).move_to([BAR_X, (BAR_TOP + BAR_BOT) / 2, 0])
+def line_bar() -> Rectangle:
+    bar = Rectangle(width=LINE_W, height=BAR_H, color=INK, stroke_width=2.5)
+    return bar.set_fill(PANEL, 1).move_to([0, BAR_Y, 0])
 
 
-def slices(count: int) -> VGroup:
-    """The bar shared out equally among ``count`` tokens (every token on offer counts the same)."""
-    height = BAR_H / count
+def slice_boxes(tokens: list[str], size: int = 26) -> VGroup:
+    """The window shared out equally among ``tokens``, each slice labelled with its word."""
+    width = LINE_W / len(tokens)
     parts = VGroup()
-    for i in range(count):
-        part = Rectangle(width=BAR_W, height=height, stroke_width=1.6, color=EDGE)
-        part.set_fill(PANEL_ALT if i % 2 else PANEL, 1)
-        parts.add(part.move_to([BAR_X, BAR_TOP - (i + 0.5) * height, 0]))
+    for i, token in enumerate(tokens):
+        box = Rectangle(width=width, height=BAR_H, stroke_width=2, color=EDGE)
+        box.set_fill(PANEL_ALT if i % 2 else PANEL, 1).move_to([LINE_LEFT + (i + 0.5) * width, BAR_Y, 0])
+        text = Text(token.strip(), font=SANS, font_size=size, color=INK)
+        if text.width > width - 0.15:
+            text.scale_to_fit_width(width - 0.15)
+        # Labels above the boxes, whatever order they come on screen in.
+        parts.add(VGroup(box.set_z_index(1), text.move_to(box).set_z_index(2)))
     return parts
 
 
-def slice_center(count: int, index: int) -> float:
-    return BAR_TOP - (index + 0.5) * BAR_H / count
-
-
-def zoom_pivot(count: int, index: int) -> np.ndarray:
-    """The point a stretch by ``count`` keeps still while slice ``index`` grows to the whole bar."""
-    top = BAR_TOP - index * BAR_H / count
-    return np.array([BAR_X, (BAR_TOP - count * top) / (1 - count), 0])
-
-
-def marker() -> VGroup:
-    tip = Triangle(color=CYAN, fill_opacity=1, stroke_width=0).scale(0.13).rotate(-PI / 2)
-    tip.move_to([BAR_X - BAR_W / 2 - 0.16, 0, 0])
-    beam = Line([BAR_X - BAR_W / 2, 0, 0], [BAR_X + BAR_W / 2, 0, 0], color=CYAN, stroke_width=3)
-    glow = beam.copy().set_stroke(CYAN, width=12, opacity=0.25)
+def spot_marker(x: float) -> VGroup:
+    tip = Triangle(color=CYAN, fill_opacity=1, stroke_width=0).scale(0.14).rotate(PI)
+    tip.move_to([x, BAR_Y + BAR_H / 2 + 0.17, 0])
+    beam = Line([x, BAR_Y - BAR_H / 2, 0], [x, BAR_Y + BAR_H / 2, 0], color=CYAN, stroke_width=4)
+    glow = beam.copy().set_stroke(CYAN, width=14, opacity=0.25)
     return VGroup(glow, beam, tip)
 
 
-def hasher() -> VGroup:
-    outer = RegularPolygon(6, color=MAGENTA, stroke_width=4).scale(0.34)
-    inner = RegularPolygon(6, color=MAGENTA, stroke_width=2).scale(0.18).rotate(PI / 6)
+def hasher(color: str = MAGENTA) -> VGroup:
+    outer = RegularPolygon(6, color=color, stroke_width=4).scale(0.36)
+    inner = RegularPolygon(6, color=color, stroke_width=2).scale(0.19).rotate(PI / 6)
     return VGroup(outer, inner)
-
-
-def lock_icon(color: str = GOLD) -> VGroup:
-    body = RoundedRectangle(width=0.62, height=0.5, corner_radius=0.08, color=color, stroke_width=0)
-    body.set_fill(color, 1)
-    shackle = Arc(radius=0.2, start_angle=0, angle=PI, color=color, stroke_width=7)
-    shackle.next_to(body, UP, buff=-0.02)
-    return VGroup(shackle, body)
 
 
 def check_mark(color: str = GREEN) -> VGroup:
@@ -254,21 +229,21 @@ def check_mark(color: str = GREEN) -> VGroup:
     return VGroup(Line(a, b, color=color, stroke_width=8), Line(b, c, color=color, stroke_width=8))
 
 
-def word_grid(side: float = 3.3) -> ImageMobject:
-    """The 4096-word list as a 64 x 64 field of dots."""
-    cell = 8
-    image = np.zeros((GRID_SIDE * cell, GRID_SIDE * cell, 4), dtype=np.uint8)
-    yy, xx = np.mgrid[0:cell, 0:cell]
-    dot = ((yy - 3.5) ** 2 + (xx - 3.5) ** 2) <= 4.0
-    tile = np.zeros((cell, cell, 4), dtype=np.uint8)
-    tile[dot] = (92, 110, 150, 255)
-    image[:] = np.tile(tile, (GRID_SIDE, GRID_SIDE, 1))
-    grid = ImageMobject(image).set_resampling_algorithm(RESAMPLING_ALGORITHMS["bilinear"])
-    return grid.set_height(side)
+def lock_icon(color: str = CYAN) -> VGroup:
+    body = RoundedRectangle(width=0.5, height=0.4, corner_radius=0.07, stroke_width=0).set_fill(color, 1)
+    shackle = Arc(radius=0.16, start_angle=0, angle=PI, color=color, stroke_width=6)
+    shackle.next_to(body, UP, buff=-0.02)
+    return VGroup(shackle, body)
 
 
-def grid_cell(grid: ImageMobject, index: int) -> np.ndarray:
-    row, col = divmod(index, GRID_SIDE)
-    step = grid.height / GRID_SIDE
-    corner = grid.get_corner(UP + LEFT)
-    return corner + np.array([(col + 0.5) * step, -(row + 0.5) * step, 0])
+def list_rows(words: tuple[str, ...], first: int, count: int = 9) -> VGroup:
+    """``count`` rows of the shared word list, from number ``first`` on."""
+    rows = VGroup()
+    for n, i in enumerate(range(first, first + count)):
+        y = -n * 0.44
+        number = Text(str(i), font=MONO, font_size=24, color=MUTED)
+        number.move_to([0, y, 0]).align_to([0.7, 0, 0], RIGHT)
+        word = Text(words[i], font=SANS, font_size=26, color=INK)
+        word.move_to([0, y, 0]).align_to([1.0, 0, 0], LEFT)
+        rows.add(VGroup(number, word))
+    return rows

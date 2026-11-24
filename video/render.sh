@@ -12,6 +12,6 @@ mkdir -p video/out
 found=$(find video/media/videos/explainer -name Explainer.mp4 -newer video/explainer.py | head -1)
 cp "$found" video/out/explainer.mp4
 ffmpeg -v error -y -i video/out/explainer.mp4 \
-    -vf "fps=20,scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" \
+    -vf "fps=15,scale=854:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle" \
     video/out/explainer.gif
 ls -lh video/out
