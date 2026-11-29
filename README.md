@@ -1,17 +1,76 @@
 # llm-encryptor
 
-Hide an encrypted message inside ordinary-looking text written by a local LLM.
+**Hide a secret message inside an ordinary-looking text written by an AI.**
 
-Run `llm-encryptor` and you get three things:
+You type *meet at noon*. Your friend receives *"Whales in the ocean today.
+We'll get that done this week…"*. Anyone reading over their shoulder sees a
+chat about whales. Your friend, with the password, sees *meet at noon*.
 
-- **Chat** with a friend, directly from one computer to the other. What
-  travels is an ordinary-looking conversation; next to it each of you sees
-  the real one.
-- **Hide** a single message in a text.
-- **Reveal** a text you were sent.
+![Ada and Ben chatting through llm-encryptor](docs/chat-demo.gif)
 
-Each screen shows the same three stages, filling in as the model works:
-your secret, the locked bits, and the visible text.
+<sub>Two copies of the app talking on one computer: Ada on the left, Ben on the
+right, with `qwen3:4b`. The *visible* column is what actually travels between
+them; the *hidden* column is what each of them reads. Recorded with
+[`demo/record.sh`](demo/record.sh), sped up.</sub>
+
+- **Private by design.** Everything runs on your own computer with a local
+  model through [Ollama](https://ollama.com). There is no server and no account;
+  the chat goes straight from one computer to the other.
+- **Encrypted first.** Your secret is locked with your password (scrypt,
+  AES-256, HMAC) before it is hidden, so the text alone reveals nothing.
+- **Reads like a person.** The AI writes the text word by word, and your bits
+  only ever choose between words it finds likely anyway.
+
+## Quick start
+
+1. Install it (you need [uv](https://docs.astral.sh/uv/)):
+
+   ```console
+   $ uv tool install git+https://github.com/kayraucklnc/llm-encryptor
+   ```
+
+2. Run `llm-encryptor`. It looks after [Ollama](https://ollama.com), the
+   program that runs the models:
+   - if Ollama is not installed, it offers to install it with Homebrew (on
+     other systems it tells you where to get it);
+   - if Ollama is not running, it starts it in the background and leaves it
+     running, so the next start is instant;
+   - if the model it needs is not installed, it offers to download it.
+
+3. Choose **Chat**. One of you reads out the ID on the screen, the other types
+   it in, and you both type the password you agreed on. Then type a secret,
+   and optionally a topic for the visible text, and press Enter.
+
+The menu also has **Hide** (hide one message in a text you can paste
+anywhere) and **Reveal** (read a text you were sent).
+
+Everyone starts with the same small model (`qwen2.5:0.5b`, about 400 MB), so
+two people who never touched the setting can read each other's texts. Small
+models are fast but write clumsier prose; `qwen3:4b` reads much better.
+Both people must use the same model.
+
+## How it works, in a minute
+
+![The AI's likely words share a line; the secret is a spot on it](docs/how-it-works.gif)
+
+1. **Spell** the secret in bits with a shared codebook in which common letters
+   get short codes, like Morse code (everyday words get an even shorter code
+   from a shared word list).
+2. **Lock** the bits with your password, and add a short fingerprint so your
+   friend can check they read it right.
+3. Read the bits as a number between 0 and 1: **one spot on a line**.
+4. The AI suggests likely next words. The unlikely ones are dropped and the
+   rest **share the line in equal slices**. The word whose slice holds the spot
+   is written, and the line **zooms into** that slice. Every zoom fixes a few
+   more bits.
+5. Your friend's AI suggests **the same words**, so the text itself tells them
+   which slice to zoom into. They follow the same zooms, get the same bits,
+   unlock them and check the fingerprint.
+
+The full explainer (3 minutes, with captions) is
+[docs/how-it-works.mp4](docs/how-it-works.mp4). It is made with
+[manim](https://www.manim.community) from [`video/`](video/), and the
+technical details are [below](#how-it-works).
 
 ## Chat
 
@@ -60,26 +119,6 @@ other which one it uses and the chat warns you if they differ.
 Compact packs the bits into the model's own word choices, so it is as dense
 as the model's freedom allows, but the reader must replay the same model.
 Robust hides bits in a keyed hash of the words, which any computer can check.
-
-## Install
-
-```console
-$ uv tool install git+https://github.com/kayraucklnc/llm-encryptor
-$ llm-encryptor
-```
-
-That is all. The app looks after [Ollama](https://ollama.com), the program
-that runs the models:
-
-- if Ollama is not installed, it offers to install it with Homebrew (on other
-  systems it tells you where to get it);
-- if Ollama is not running, it starts it in the background and leaves it
-  running, so the next start is instant;
-- if the model it needs is not installed, it offers to download it.
-
-Everyone starts with the same small model (`qwen2.5:0.5b`, about 400 MB), so
-two people who never touched the setting can read each other's texts. Small
-models are fast but write clumsier prose; `qwen3:4b` reads much better.
 
 ## Use
 
@@ -298,6 +337,14 @@ reports. To add another runtime, implement the `Backend` methods in
 $ uv sync
 $ uv run pytest --cov=llm_encryptor
 ```
+
+The pictures in this README are made from the repository too:
+
+- `demo/record.sh` records the chat GIF: it starts two copies of the app,
+  scripted with [VHS](https://github.com/charmbracelet/vhs), that connect on
+  this computer and trade two messages (needs Ollama with `qwen3:4b`).
+- `video/render.sh` renders the explainer with manim (see
+  [video/README.md](video/README.md)).
 
 ## Word list
 
