@@ -5,3 +5,7 @@ __pycache__/
 .coverage
 dist/
 .beluga/
+video/media/
+video/out/
+demo/out/
+.DS_Store

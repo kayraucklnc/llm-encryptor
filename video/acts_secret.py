@@ -1,0 +1,289 @@
+"""Part one: the secret becomes locked bits, and the bits become one spot on a line."""
+
+from __future__ import annotations
+
+import numpy as np
+from base import Base
+from manim import (
+    DOWN,
+    LEFT,
+    RIGHT,
+    UP,
+    WHITE,
+    AnimationGroup,
+    Create,
+    FadeIn,
+    FadeOut,
+    GrowFromCenter,
+    Indicate,
+    LaggedStart,
+    Line,
+    ReplacementTransform,
+    Rotate,
+    RoundedRectangle,
+    SurroundingRectangle,
+    Text,
+    Transform,
+    VGroup,
+)
+from parts import (
+    AMBER,
+    BAR_H,
+    BAR_Y,
+    BITS_Y,
+    CYAN,
+    EDGE,
+    GOLD,
+    INK,
+    LINE_LEFT,
+    LINE_RIGHT,
+    LINE_W,
+    MAGENTA,
+    MAP_Y,
+    MUTED,
+    PANEL,
+    SOFT,
+    bits_text,
+    bubble_around,
+    cover_text,
+    hasher,
+    label,
+    letter_tile,
+    line_bar,
+    password_pill,
+    secret_bubble,
+    tint,
+    x_of,
+)
+from story import CODEBOOK, FINGERPRINT_BITS, PASSWORD, SECRET, code_of
+
+
+class SecretActs(Base):
+    # ------------------------------------------------------- 0. two messages
+
+    def two_stories(self) -> None:
+        secret = secret_bubble(SECRET, 46).move_to([-3.9, 0.2, 0])
+        cover_words = cover_text(self.story.text, width=36, size=24)
+        cover = VGroup(bubble_around(cover_words, INK, fill=0.05), cover_words).move_to([3.1, 0.2, 0])
+        left = label("what you mean", SOFT, 24).next_to(secret, UP, buff=0.35)
+        right = label("what everyone sees", SOFT, 24).next_to(cover, UP, buff=0.35)
+
+        self.say(f"Say something secret, like {tint('meet at noon', AMBER)}…", GrowFromCenter(secret[0]), run_time=0.6)
+        self.play(LaggedStart(*[FadeIn(g, scale=1.5) for g in secret[1]], lag_ratio=0.15), FadeIn(left), run_time=0.9)
+        self.say(
+            "…hidden inside an ordinary message about something else",
+            GrowFromCenter(cover[0]),
+            FadeIn(right),
+            run_time=0.6,
+        )
+        self.play(LaggedStart(*[FadeIn(g) for g in cover_words], lag_ratio=0.01), run_time=1.4)
+        self.wait(0.6)
+        self.say(
+            "Only a friend with the password and the same AI can find it",
+            secret.animate.scale(0.35).move_to(cover).set_opacity(0.0),
+            FadeOut(left),
+            run_time=1.1,
+        )
+        self.play(Indicate(cover[0], color=AMBER, scale_factor=1.04), run_time=0.8)
+        self.wait(0.6)
+        self.say("Here is how, step by step", FadeOut(cover), FadeOut(right), run_time=0.6, hold=0.6)
+
+    # ------------------------------------------------- 1. letters to bits
+
+    def to_bits(self) -> Text:
+        story = self.story
+        tiles = VGroup(*[letter_tile(c) for c, _ in story.letters]).arrange(RIGHT, buff=0.16).move_to([0, 1.85, 0])
+        self.say(
+            f"{tint('1', AMBER)} · Spell the message letter by letter (a space counts too)",
+            LaggedStart(*[FadeIn(t, shift=DOWN * 0.2) for t in tiles], lag_ratio=0.06),
+            run_time=1.1,
+            hold=0.8,
+        )
+
+        book = VGroup()
+        for char in CODEBOOK:
+            tile = letter_tile(char, 30).scale(0.8)
+            code = bits_text(code_of(char), AMBER, 26).next_to(tile, RIGHT, buff=0.22)
+            book.add(VGroup(tile, code))
+        rows = VGroup(VGroup(*book[:4]).arrange(RIGHT, buff=0.9), VGroup(*book[4:]).arrange(RIGHT, buff=0.9))
+        rows.arrange(DOWN, buff=0.45, aligned_edge=LEFT).move_to([0, -2.05, 0])
+        if rows.width > 12.2:
+            rows.scale_to_fit_width(12.2)
+        frame = RoundedRectangle(width=13.2, height=2.6, corner_radius=0.18, color=EDGE, stroke_width=2)
+        frame.set_fill(PANEL, 0.6).move_to([0, -2.0, 0])
+        title = label("codebook · the same in both apps", SOFT, 22).next_to(frame, UP, buff=0.12)
+        common = label("most common", MUTED, 18).next_to(book[0], DOWN, buff=0.12)
+        rare = label("rare", MUTED, 18).next_to(book[-1], DOWN, buff=0.12)
+        self.say(
+            "Both apps share a codebook: common letters get short codes, rare ones long codes",
+            FadeIn(frame), FadeIn(title), LaggedStart(*[FadeIn(e, shift=UP * 0.15) for e in book], lag_ratio=0.08),
+            run_time=1.2,
+        )  # fmt: skip
+        self.play(FadeIn(common), Indicate(book[0][1], color=WHITE), run_time=0.7)
+        self.play(FadeIn(rare), Indicate(book[-1][1], color=WHITE), run_time=0.7)
+        self.say("Just like Morse code: the shortest codes go to the letters used most", hold=1.2)
+
+        row = bits_text(story.message, AMBER, 30).scale_to_fit_width(11.4).move_to([0, 0.45, 0])
+        segments, at = [], 0
+        for k, (_, code) in enumerate(story.letters):
+            segment = VGroup(*row[at : at + len(code)])
+            segment.set_color(AMBER if k % 2 == 0 else "#FDBA74")
+            segments.append(segment)
+            at += len(code)
+        self.say("Look up each letter and write down its code")
+        moves = []
+        for k, ((char, _), segment) in enumerate(zip(story.letters, segments)):
+            entry = book[CODEBOOK.index(char)]
+            above = [segment.get_x(), 1.2, 0]
+            if k < 2:
+                ring = SurroundingRectangle(entry, color=AMBER, buff=0.08, corner_radius=0.08)
+                self.play(Indicate(tiles[k], color=WHITE), Create(ring), run_time=0.5)
+                self.play(
+                    ReplacementTransform(entry[1].copy(), segment), tiles[k].animate.move_to(above), FadeOut(ring),
+                    run_time=0.9,
+                )  # fmt: skip
+            else:
+                moves.append(
+                    AnimationGroup(ReplacementTransform(entry[1].copy(), segment), tiles[k].animate.move_to(above))
+                )
+        self.play(LaggedStart(*moves, lag_ratio=0.2), run_time=2.6)
+        self.say(
+            f"{tint(SECRET, AMBER)} is now {len(story.message)} bits (plain computer text would need {8 * len(SECRET)})",
+            hold=1.8,
+        )
+        self.say(
+            "Anyone with the codebook could read these bits, so next we lock them",
+            FadeOut(VGroup(frame, title, book, common, rare, tiles)),
+            row.animate.set_color(AMBER).scale_to_fit_width(9.6).move_to([1.0, 1.3, 0]),
+            run_time=1.0,
+            hold=0.8,
+        )
+        return row
+
+    # --------------------------------------------- 3-4. fingerprint and lock
+
+    def lock(self, message) -> VGroup:
+        story = self.story
+        pill = password_pill(PASSWORD).move_to([-4.6, 2.45, 0])
+        stream = bits_text(story.stream, GOLD, 30).match_width(message).move_to([message.get_x(), 0.5, 0])
+        locked = bits_text(story.locked, CYAN, 30).match_width(message).move_to([message.get_x(), -0.3, 0])
+        tags = VGroup(
+            label("message", AMBER, 22).next_to(message, LEFT, buff=0.35),
+            label("key stream", GOLD, 22).next_to(stream, LEFT, buff=0.35),
+            label("locked", CYAN, 22).next_to(locked, LEFT, buff=0.35),
+        )
+
+        # The fingerprint: a keyed hash of the message.
+        mixer = hasher().move_to([1.0, -1.45, 0])
+        self.say(
+            f"{tint('2', MAGENTA)} · Fingerprint: mix the message with the password into a short code",
+            FadeIn(pill, shift=DOWN * 0.2), FadeIn(tags[0]),
+            run_time=0.6,
+        )  # fmt: skip
+        self.play(GrowFromCenter(mixer), run_time=0.4)
+        feed = VGroup(*message.copy(), pill.key.copy())
+        self.play(
+            LaggedStart(*[m.animate.scale(0.1).move_to(mixer) for m in feed], lag_ratio=0.02),
+            Rotate(mixer, angle=2 * np.pi),
+            run_time=1.3,
+        )
+        self.remove(feed)
+        print_ = bits_text(story.fingerprint, MAGENTA, 30).match_height(message).move_to([1.0, -2.35, 0])
+        print_tag = label("fingerprint", MAGENTA, 22).next_to(print_, DOWN, buff=0.2)
+        self.play(
+            ReplacementTransform(print_.copy().scale(0.1).move_to(mixer), print_),
+            Rotate(mixer, angle=np.pi),
+            FadeIn(print_tag),
+            run_time=0.8,
+        )
+        self.say("Later, your friend makes it again to check the message came out right", hold=1.6)
+        self.play(FadeOut(mixer), run_time=0.3)
+
+        # The lock: flip the bits where the key stream has a 1.
+        self.say(
+            f"{tint('3', CYAN)} · Lock: the password also makes a long stream of random-looking bits",
+            FadeIn(tags[1]),
+            run_time=0.6,
+        )
+        self.play(
+            LaggedStart(*[FadeIn(g, target_position=pill.key) for g in stream], lag_ratio=0.03), run_time=1.4
+        )
+        self.wait(0.5)
+        self.say(f"Wherever the stream has a {tint('1', GOLD)}, flip the message bit: 0 ↔ 1", FadeIn(tags[2]))
+        self._flip(message, stream, locked, slow=4)
+        self.say("Without the password, the locked bits are just noise", hold=1.4)
+        payload = VGroup(print_.copy(), locked.copy()).arrange(RIGHT, buff=0.3).move_to([0, 0.4, 0])
+        self.say(
+            f"{tint('fingerprint', MAGENTA)} + {tint('locked bits', CYAN)} = the {len(story.payload)} bits we hide",
+            FadeOut(message), FadeOut(stream), FadeOut(tags), FadeOut(pill), FadeOut(print_tag),
+            ReplacementTransform(print_, payload[0]), ReplacementTransform(locked, payload[1]),
+            run_time=0.9, hold=1.2,
+        )  # fmt: skip
+        return payload
+
+    # ------------------------------------------------------- 5. one spot
+
+    def to_spot(self, payload: VGroup) -> None:
+        story = self.story
+        row = bits_text(story.fingerprint + " " + story.locked, CYAN, 30)
+        row.scale_to_fit_width(11.2).move_to([0, BITS_Y, 0])
+        for glyph in row[:FINGERPRINT_BITS]:
+            glyph.set_color(MAGENTA)
+        bar = line_bar()
+        zero, one = label("0", SOFT, 26), label("1", SOFT, 26)
+        zero.next_to(bar, DOWN, buff=0.15).align_to(bar, LEFT)
+        one.next_to(bar, DOWN, buff=0.15).align_to(bar, RIGHT)
+        self.say(
+            f"{tint('4', CYAN)} · Picture a line from 0 to 1: the {len(story.payload)} bits will point to one spot on it",
+            ReplacementTransform(payload, row), FadeIn(bar), FadeIn(zero), FadeIn(one),
+            run_time=0.9,
+        )  # fmt: skip
+        self.row, self.bar = row, bar
+        self.wait(0.6)
+        self.say(f"Read the bits in order: {tint('0', CYAN)} = keep the left half, {tint('1', CYAN)} = keep the right half")
+        window = bar.copy().set_fill(CYAN, 0.3).set_stroke(CYAN, 2.5)
+        self.play(FadeIn(window), run_time=0.3)
+        low, high = 0.0, 1.0
+        slow = 6
+        for i, bit in enumerate(story.payload[:slow]):
+            middle = (low + high) / 2
+            low, high = (low, middle) if bit == "0" else (middle, high)
+            cut = Line([x_of(middle), BAR_Y - BAR_H / 2, 0], [x_of(middle), BAR_Y + BAR_H / 2, 0], color=WHITE, stroke_width=3)
+            drop = row[i].copy()
+            target = window.copy().stretch_to_fit_width(max((high - low) * LINE_W, 0.02))
+            target.move_to([(x_of(low) + x_of(high)) / 2, BAR_Y, 0])
+            pace = 1.0 if i < 2 else 0.6
+            self.play(
+                drop.animate.scale(1.8).move_to([(x_of(low) + x_of(high)) / 2, BAR_Y, 0]).set_opacity(0),
+                Indicate(row[i], color=WHITE, scale_factor=1.6),
+                FadeIn(cut),
+                Transform(window, target),
+                run_time=0.75 * pace,
+            )
+            self.remove(drop, cut)
+        spot = self.spot_at(story.spot)
+        self.say(
+            f"…and so on for all {len(story.payload)}: the window shrinks to a single spot",
+            LaggedStart(*[Indicate(g, color=WHITE, scale_factor=1.4) for g in row[slow:]], lag_ratio=0.04),
+            ReplacementTransform(window, spot),
+            run_time=1.6,
+        )
+        self.spot = spot
+        self.say("Different bits → a different spot. This spot is our secret.", hold=1.4)
+        self.say("Now: write text whose words lead a reader to exactly this spot", hold=1.2)
+
+        # The whole line shrinks to a little map; the big line shows the current window.
+        little = Line([LINE_LEFT, MAP_Y, 0], [LINE_RIGHT, MAP_Y, 0], color=SOFT, stroke_width=3)
+        ends = VGroup(label("0", SOFT, 20).next_to(little, LEFT, buff=0.15), label("1", SOFT, 20).next_to(little, RIGHT, buff=0.15))
+        self.map_spot = VGroup(
+            Line([x_of(story.spot), MAP_Y - 0.2, 0], [x_of(story.spot), MAP_Y + 0.2, 0], color=CYAN, stroke_width=3)
+        )
+        self.window = self.map_window(0.0, 1.0)
+        self.lens = self.magnifier(self.window)
+        self.play(
+            ReplacementTransform(VGroup(zero, one), ends),
+            FadeIn(little), FadeIn(self.window), FadeIn(self.map_spot), Create(self.lens),
+            row.animate.set_opacity(0.2),
+            run_time=0.9,
+        )  # fmt: skip
+        self.little = VGroup(little, ends)
