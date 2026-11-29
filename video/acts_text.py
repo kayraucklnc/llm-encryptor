@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import numpy as np
-from base import Base
+from acts_line import LineActs
 from manim import (
     DOWN,
     LEFT,
     RIGHT,
     UP,
-    WHITE,
     Create,
     FadeIn,
     FadeOut,
@@ -19,6 +18,7 @@ from manim import (
     Line,
     ReplacementTransform,
     Rotate,
+    SurroundingRectangle,
     Transform,
     VGroup,
     there_and_back,
@@ -26,163 +26,75 @@ from manim import (
 from parts import (
     AMBER,
     BITS_Y,
-    CHIPS_Y,
     CYAN,
     FREE,
     GOLD,
     GREEN,
     INK,
-    LINE_LEFT,
-    LINE_RIGHT,
     MAGENTA,
-    MAP_Y,
     MODEL_AT,
     MUTED,
     PHONE_X,
     PURPLE,
-    SOFT,
     bits_text,
     bubble_around,
     check_mark,
-    chip,
     cover_text,
     eye_icon,
     hasher,
     key_icon,
     label,
-    line_bar,
+    letter_tile,
+    masks,
     model_icon,
     password_pill,
     phone,
     secret_bubble,
-    slice_boxes,
     tint,
-    x_of,
 )
-from story import FINGERPRINT_BITS, INDEX_BITS, OPENING, PASSWORD, SECRET, WORDS
+from story import FINGERPRINT_BITS, OPENING, PASSWORD, SECRET
 
 FIRST = {
-    "suggest": "The AI suggests likely next words, each with a probability",
+    "suggest": "The AI suggests likely next words, with how likely each one is",
     "drop": "Words that are too unlikely are dropped, so the text stays natural",
-    "split": "Each remaining word gets an equal slice of the line, in A–Z order",
-    "pick": "The spot falls inside {w} → write {w}",
-    "zoom": "Zoom in: {w} becomes the whole line. Every spot left starts with {bits} → {n} bits settled",
+    "split": "The rest share the line in equal slices, in A–Z order",
+    "pick": "Our spot is inside {w} → write {w}",
 }
 SECOND = {
     "suggest": "Next word: the AI suggests again…",
-    "drop": "…the unlikely ones are dropped…",
+    "drop": "…the unlikely ones drop out…",
     "split": "…and the rest share the line equally",
     "pick": "The spot is in {w} → write {w}",
-    "zoom": "Zoom in again → {n} bits settled",
+    "zoom": "Zoom in again (×{k}) → now {n} bits are fixed",
 }
-WORD_X = (-5.2, -1.95, 1.3)
+SURE = {
+    "suggest": "Sometimes the AI is sure: only {w} makes sense here",
+    "drop": "Everything else is far too unlikely",
+    "split": "One word, one slice: it fills the whole line",
+}
+READ_FIRST = {
+    "suggest": f"Their AI reads {tint(OPENING, FREE)} and suggests the very same words",
+    "drop": "Same rules: the unlikely ones drop out…",
+    "split": "…and the rest get the very same slices",
+}
 
 
-class TextActs(Base):
-    # ----------------------------------------------------------- shared bits
-
-    def offer(self, step) -> VGroup:
-        """The AI's suggestions as chips, likeliest first, each with its probability."""
-        chips = VGroup()
-        for option in step.shown:
-            c = chip(option.token)
-            pct = label(f"{option.p:.0%}", SOFT, 20).next_to(c, DOWN, buff=0.1)
-            chips.add(VGroup(c, pct))
-        chips.arrange(RIGHT, buff=0.3)
-        return chips.move_to([0, CHIPS_Y, 0]).align_to([MODEL_AT[0] + 0.9, 0, 0], LEFT)
-
-    def explain_slices(self, step, text: dict, run: float = 1.0) -> VGroup:
-        """Suggest, drop the unlikely, share the line out among the rest."""
-        chips = self.offer(step)
-        self.say(
-            text["suggest"],
-            self.think(0.8 * run),
-            LaggedStart(*[FadeIn(c, target_position=self.model) for c in chips], lag_ratio=0.1),
-            run_time=1.0 * run,
-            hold=0.9 * run,
-        )
-        dropped = [c for c, o in zip(chips, step.shown) if not o.kept]
-        kept = {o.token: c for c, o in zip(chips, step.shown) if o.kept}
-        self.say(
-            text["drop"], *[c.animate.set_opacity(0.12).shift(DOWN * 0.25) for c in dropped], run_time=0.7, hold=0.7 * run
-        )
-        slices = slice_boxes(list(step.slices))
-        self.say(
-            text["split"],
-            *[FadeOut(c) for c in dropped],
-            *[ReplacementTransform(kept[t][0][1], slices[n][1]) for n, t in enumerate(step.slices)],
-            *[FadeOut(kept[t][0][0]) for t in step.slices],
-            *[FadeOut(kept[t][1]) for t in step.slices],
-            *[FadeIn(s[0]) for s in slices],
-            run_time=1.0,
-            hold=0.9 * run,
-        )
-        return slices
-
-    def place_word(self, i: int, source, run_time: float) -> None:
-        """A word goes into the visible text; the bubble grows when a line is begun."""
-        glyphs = self.glyphs(i + 1)
-        if self.story.steps[i].free:
-            glyphs.set_color(FREE)
-        box = self.bubble_for(self.ranges[i + 1].stop)
-        grow = [Transform(self.bubble, box)] if box.height > self.bubble.height + 1e-3 else []
-        self.play(ReplacementTransform(source, glyphs), *grow, run_time=run_time)
-
-    def next_spot(self, i: int) -> float:
-        steps = self.story.steps
-        if i + 1 < len(steps) and not steps[i + 1].free:
-            return steps[i + 1].spot
-        low, high = steps[i].window
-        return (self.story.spot - low) / (high - low)
-
-    def settled(self, i: int, reading: bool = False) -> list:
-        steps = self.story.steps
-        before = steps[i - 1].pinned if i else 0
-        found = range(before, steps[i].pinned)
-        lit = [self.row[b].animate.set_opacity(1) for b in found]
-        return lit + ([FadeOut(self.holes[b]) for b in found] if reading else [])
-
-    def zoom_step(self, i: int, slices: VGroup, run_time: float, text: str | None = None, reading=False) -> None:
-        step = self.story.steps[i]
-        window = self.map_window(*step.window)
-        moves = [
-            *self.zoomed(slices, step.slot),
-            Transform(self.window, window),
-            Transform(self.lens, self.magnifier(window)),
-            *self.settled(i, reading),
-        ]
-        if not reading:
-            moves.append(self.spot.animate.set_x(x_of(self.next_spot(i))))
-        if text:
-            self.say(text, *moves, run_time=run_time)
-        else:
-            self.play(*moves, run_time=run_time)
-        self.remove(slices)
-
-    def line_scene(self) -> list:
-        """The AI, the long line and the little map, ready for writing or reading."""
-        self.model = model_icon(scale=0.48).move_to(MODEL_AT)
-        self.bar = line_bar()
-        little = Line([LINE_LEFT, MAP_Y, 0], [LINE_RIGHT, MAP_Y, 0], color=SOFT, stroke_width=3)
-        ends = VGroup(label("0", SOFT, 20).next_to(little, LEFT, buff=0.15), label("1", SOFT, 20).next_to(little, RIGHT, buff=0.15))
-        self.little = VGroup(little, ends)
-        self.window = self.map_window(0.0, 1.0)
-        self.lens = self.magnifier(self.window)
-        return [FadeIn(m) for m in (self.model, self.bar, self.little, self.window, self.lens)]
-
+class TextActs(LineActs):
     # ------------------------------------------------------------ 6. writing
 
     def write(self) -> None:
         story = self.story
+        total = len(story.payload)
         self.make_cover()
         self.model = model_icon(scale=0.48).move_to(MODEL_AT)
+        self.clip = masks()
         for g in self.glyphs(0):
             g.set_color(FREE)
         self.bubble = self.bubble_for(len(self.ranges[0]))
         self.spot.set_z_index(5)
         self.say(
             f"{tint('6', PURPLE)} · You pick a topic, say whales, and the AI starts writing",
-            FadeIn(self.model, scale=0.7), GrowFromCenter(self.bubble),
+            FadeIn(self.model, scale=0.7), GrowFromCenter(self.bubble), FadeIn(self.clip),
             run_time=0.7,
         )  # fmt: skip
         self.play(
@@ -194,69 +106,49 @@ class TextActs(Base):
             if step.free:
                 break
             word = tint(step.token.strip(), CYAN)
-            if i < 2:
-                text = FIRST if i == 0 else SECOND
-                run = 1.0 if i == 0 else 0.5
-                slices = self.explain_slices(step, text, run)
+            slot = step.slot
+            if i == 0:
+                slices = self.explain_slices(step, FIRST)
+                self.pick(step, slices, FIRST["pick"].format(w=word))
+                self.place_word(i, slices[slot][1], 0.9)
+                self.zoom_explained(i, slices, gone=slot, reading=False)
+            elif i == 1:
+                slices = self.explain_slices(step, SECOND, 0.55)
+                self.pick(step, slices, SECOND["pick"].format(w=word), hold=0.3)
+                self.place_word(i, slices[slot][1], 0.7)
+                self.say(SECOND["zoom"].format(k=len(slices), n=step.pinned))
+                self.zoom(i, slices, 1.8, gone=slot)
+                self.wait(1.0)
+            elif len(step.slices) == 1 and i == 2:
+                text = {key: value.format(w=word) for key, value in SURE.items()}
+                slices = self.explain_slices(step, text, 0.7)
                 self.say(
-                    text["pick"].format(w=word),
-                    slices[step.slot][0].animate.set_fill(CYAN, 0.4),
-                    Indicate(self.spot, color=WHITE),
-                    run_time=0.7,
-                    hold=0.6 * run,
+                    "No choice, so this word hides no bit",
+                    slices[0][0].animate.set_fill(CYAN, 0.45),
+                    hold=0.6,
                 )
-                self.place_word(i, slices[step.slot][1].copy(), 0.8)
-                bits = " ".join(story.payload[: step.pinned])
-                self.zoom_step(i, slices, 1.1, text["zoom"].format(w=word, bits=bits, n=step.pinned))
-                self.wait(1.6 * run)
-            elif i == 2:
-                self.sure(i, step)
+                self.place_word(i, slices[0][1], 0.6)
+                self.play(slices[0][0].animate.set_fill(self.bar.get_fill_color(), 1), run_time=0.3)
+                self.remove(slices)
+                self.wait(0.4)
             else:
                 if i == 3:
-                    self.say("Repeat for every word. A choice between 2 to 5 words hides 1 to 2 bits")
+                    self.say("Repeat for every word: each choice between 2 to 5 words fixes 1 to 2 more bits")
                 pace = max(0.3, 0.9 - 0.06 * (i - 3))
-                slices = slice_boxes(list(step.slices), size=24)
-                slices[step.slot][0].set_fill(CYAN, 0.4)
-                self.play(FadeIn(slices), self.think(0.35 * pace), run_time=0.35 * pace)
-                self.place_word(i, slices[step.slot][1].copy(), 0.3 * pace)
-                self.zoom_step(i, slices, 0.35 * pace)
+                slices = self.emerge(step, 0.4 * pace)
+                self.play(slices[slot][0].animate.set_fill(CYAN, 0.45), run_time=0.15 * pace)
+                self.place_word(i, slices[slot][1], 0.3 * pace)
+                self.zoom(i, slices, 0.45 * pace, gone=slot)
 
-        self.say("All 44 bits are settled. The AI just finishes the sentence: these words carry nothing")
+        self.say(f"All {total} bits are fixed. The AI just finishes the sentence: these words carry nothing")
         tail = [i for i, step in enumerate(story.steps) if step.free]
         words = [self.glyphs(i + 1).set_color(FREE) for i in tail]
         box = self.bubble_for(self.ranges[tail[-1] + 1].stop)
         grow = [Transform(self.bubble, box)] if box.height > self.bubble.height + 1e-3 else []
         self.play(
-            self.think(1.0), LaggedStart(*[FadeIn(w, shift=UP * 0.1) for w in words], lag_ratio=0.3), *grow, run_time=1.2
+            self.think(1.4), LaggedStart(*[FadeIn(w, shift=UP * 0.1) for w in words], lag_ratio=0.3), *grow, run_time=1.6
         )
         self.wait(1.4)
-
-    def sure(self, i: int, step) -> None:
-        chips = self.offer(step)
-        word = tint(step.token.strip(), CYAN)
-        self.say(
-            f"Sometimes the AI is sure: only {word} makes sense here",
-            self.think(0.8),
-            LaggedStart(*[FadeIn(c, target_position=self.model) for c in chips], lag_ratio=0.1),
-            run_time=1.0,
-            hold=0.8,
-        )
-        slices = slice_boxes(list(step.slices))
-        keep = chips[0]
-        self.say(
-            "One slice fills the whole line: no choice, so no bit is hidden in this word",
-            *[FadeOut(c) for c in chips[1:]],
-            ReplacementTransform(keep[0][1], slices[0][1]),
-            FadeOut(keep[0][0]),
-            FadeOut(keep[1]),
-            FadeIn(slices[0][0]),
-            run_time=0.9,
-            hold=1.0,
-        )
-        self.play(slices[0][0].animate.set_fill(CYAN, 0.4), run_time=0.3)
-        self.place_word(i, slices[0][1].copy(), 0.6)
-        self.zoom_step(i, slices, 0.6)
-        self.wait(0.8)
 
     # -------------------------------------------------------------- 7. send
 
@@ -267,7 +159,7 @@ class TextActs(Base):
         small.move_to([-PHONE_X, 0, 0]).align_to([0, 1.6, 0], UP)
         box = bubble_around(small, INK, fill=0.05)
         phones = VGroup(phone().move_to([-PHONE_X, -0.35, 0]), phone().move_to([PHONE_X, -0.35, 0]))
-        gone = (self.model, self.bar, self.spot, self.row, self.little, self.window, self.lens, self.map_spot)
+        gone = (self.model, self.bar, self.clip, self.spot, self.row, self.little, self.window, self.lens, self.map_spot)
         self.say(
             f"{tint('7', INK)} · Send the text",
             *[FadeOut(m) for m in gone],
@@ -329,19 +221,15 @@ class TextActs(Base):
         )  # fmt: skip
         self.bubble = self.received[0]
         self.cover = VGroup(*self.received[1:])
+        self.say("They don't know the spot. But the text tells them which slice to zoom into.", hold=1.6)
 
-        steps = story.steps
-        for i, step in enumerate(steps):
+        for i, step in enumerate(story.steps):
             if step.free:
                 break
             glyphs = self.glyphs(i + 1)
+            slot = step.slot
             if i == 0:
-                text = {
-                    "suggest": f"Their AI reads {tint(OPENING, FREE)} and suggests the very same words",
-                    "drop": "Same rules: the unlikely ones are dropped…",
-                    "split": "…and the rest get the same equal slices",
-                }
-                slices = self.explain_slices(step, text, 0.8)
+                slices = self.explain_slices(step, READ_FIRST, 0.8)
                 word = tint(step.token.strip(), CYAN)
                 probe = glyphs.copy().set_z_index(3)
                 self.say(
@@ -349,23 +237,19 @@ class TextActs(Base):
                     glyphs.animate.set_color(CYAN),
                     run_time=0.6,
                 )
-                self.play(probe.animate.move_to(slices[step.slot][1]).match_height(slices[step.slot][1]), run_time=0.8)
-                self.play(FadeOut(probe), slices[step.slot][0].animate.set_fill(CYAN, 0.4), run_time=0.4)
-                bits = " ".join(story.payload[: step.pinned])
-                self.zoom_step(
-                    i, slices, 1.1, f"Zoom in just like the writer did → the same first bits come out: {bits}", reading=True
-                )
+                self.play(probe.animate.move_to(slices[slot][1]).match_height(slices[slot][1]), run_time=0.9)
+                self.play(FadeOut(probe), slices[slot][0].animate.set_fill(CYAN, 0.45), run_time=0.4)
+                self.zoom_explained(i, slices, gone=None, reading=True)
                 self.play(glyphs.animate.set_color(INK), run_time=0.3)
-                self.wait(1.2)
-                self.say("Word by word, the window shrinks exactly as it did for the writer…")
+                self.say("Word by word, the reader zooms exactly as the writer did…")
                 continue
-            pace = max(0.25, 0.7 - 0.05 * i)
-            slices = slice_boxes(list(step.slices), size=24)
-            slices[step.slot][0].set_fill(CYAN, 0.4)
-            self.play(glyphs.animate.set_color(CYAN), FadeIn(slices), self.think(0.3 * pace), run_time=0.3 * pace)
-            self.zoom_step(i, slices, 0.35 * pace, reading=True)
+            pace = max(0.3, 0.75 - 0.05 * i)
+            self.play(glyphs.animate.set_color(CYAN), run_time=0.12 * pace)
+            slices = self.emerge(step, 0.35 * pace)
+            self.play(slices[slot][0].animate.set_fill(CYAN, 0.45), run_time=0.12 * pace)
+            self.zoom(i, slices, 0.4 * pace, reading=True)
             self.play(glyphs.animate.set_color(INK), run_time=0.1)
-        self.say("…until all 44 bits are back", hold=1.2)
+        self.say(f"…until all {len(story.payload)} bits are back", hold=1.2)
 
     # ----------------------------------------------- 9. unlock and check
 
@@ -387,7 +271,8 @@ class TextActs(Base):
         )
         self.say(
             f"{tint('9', GOLD)} · Unlock: the same password makes the same key stream",
-            FadeOut(self.model), FadeOut(self.bar), FadeOut(self.little), FadeOut(self.window), FadeOut(self.lens),
+            FadeOut(self.model), FadeOut(self.bar), FadeOut(self.clip), FadeOut(self.little), FadeOut(self.window),
+            FadeOut(self.lens),
             FadeOut(self.bubble), FadeOut(self.cover),
             Transform(locked, locked_at), Transform(fp, fp_at),
             FadeIn(tags[0]), FadeIn(tags[3]), FadeIn(pill, shift=DOWN * 0.2),
@@ -427,30 +312,41 @@ class TextActs(Base):
             run_time=0.7, hold=1.8,
         )  # fmt: skip
 
-        groups = VGroup(*[
-            bits_text(story.message[n * INDEX_BITS : (n + 1) * INDEX_BITS], AMBER, 22).move_to([WORD_X[n], 0.0, 0])
-            for n in range(3)
-        ])  # fmt: skip
         self.say(
-            "Last: every 12 bits → a number → a word in the list",
+            "Last: read the bits back with the same codebook",
             FadeOut(VGroup(fp, again, tick, again_tag, tags, stream, locked, pill)),
-            ReplacementTransform(message, groups),
+            message.animate.scale_to_fit_width(11.4).move_to([0, 0.2, 0]),
             run_time=0.9,
         )
-        words = VGroup()
-        for n, number in enumerate(story.numbers):
-            value = label(str(number), AMBER, 36).move_to([WORD_X[n], 0.95, 0])
-            word = label(WORDS[number], AMBER, 40).move_to([WORD_X[n], 1.9, 0])
-            self.play(ReplacementTransform(groups[n].copy(), value), run_time=0.5)
-            self.play(FadeIn(word, shift=UP * 0.2), Indicate(value, color=WHITE), run_time=0.5)
-            words.add(VGroup(value, word))
-        self.wait(0.4)
+        tiles, at = VGroup(), 0
+        segments = []
+        for char, code in story.letters:
+            segment = VGroup(*message[at : at + len(code)])
+            segments.append(segment)
+            tiles.add(letter_tile(char).move_to([segment.get_x(), 1.3, 0]))
+            at += len(code)
+        self.say("No code is the start of another, so the bits can be split only one way")
+        for k, (segment, tile) in enumerate(zip(segments, tiles)):
+            if k < 3:
+                box = SurroundingRectangle(segment, color=CYAN, buff=0.06, corner_radius=0.05)
+                self.play(Create(box), run_time=0.3)
+                self.play(FadeIn(tile, shift=DOWN * 0.3), segment.animate.set_color(INK), FadeOut(box), run_time=0.45)
+        rest = list(zip(segments[3:], tiles[3:]))
+        self.play(
+            LaggedStart(*[FadeIn(t, shift=DOWN * 0.3) for _, t in rest], lag_ratio=0.15),
+            *[s.animate.set_color(INK) for s, _ in rest],
+            run_time=1.4,
+        )
+        self.wait(0.5)
         secret = secret_bubble(SECRET, 46).move_to([0, 0.4, 0])
+        letters = [t for (char, _), t in zip(story.letters, tiles) if char != " "]
+        spaces = [t for (char, _), t in zip(story.letters, tiles) if char == " "]
         self.say(
             f"The friend reads {tint(SECRET, AMBER)}",
-            FadeOut(groups), *[FadeOut(w[0]) for w in words],
-            ReplacementTransform(VGroup(*[w[1] for w in words]), secret[1]), GrowFromCenter(secret[0]),
-            run_time=1.0, hold=1.0,
+            FadeOut(message), *[FadeOut(t) for t in spaces], *[FadeOut(t[0]) for t in letters],
+            *[ReplacementTransform(t[1], glyph) for t, glyph in zip(letters, secret[1])],
+            GrowFromCenter(secret[0]),
+            run_time=1.1, hold=1.2,
         )  # fmt: skip
         return secret
 

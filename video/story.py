@@ -3,7 +3,8 @@
 The words and probabilities are made up so that the story is easy to follow,
 but everything done with them is what src/llm_encryptor/dense.py does:
 
-* every word of the secret is its place in the shared 4096-word list, 12 bits;
+* the secret is spelled with the app's letter code (textcode.py): a fixed
+  codebook where common letters get short codes and rare ones long ones;
 * a fingerprint (a keyed hash) of those bits goes in front, and the bits are
   locked by flipping them wherever a key stream made from the password has a 1;
 * the bits, read as a binary fraction, are one spot on a line from 0 to 1;
@@ -12,7 +13,8 @@ but everything done with them is what src/llm_encryptor/dense.py does:
   and becomes the new window. The leading bits that every number in the window
   shares are settled.
 
-Simplified for the video: the real format adds one marker bit per word, its
+Simplified for the video: the real format adds a marker bit in front (and may
+use a 12-bit shortcut for everyday words from a shared list), its
 fingerprint has 20 bits and also seeds the key stream, and the opening is
 whatever the model writes first.
 """
@@ -21,6 +23,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import importlib.util
 import math
 import random
 from dataclasses import dataclass
@@ -31,11 +34,25 @@ SECRET = "meet at noon"
 PASSWORD = "blue-harbor-42"
 TOPIC = "whales in the ocean"
 OPENING = "Whales in the ocean"
-INDEX_BITS = 12  # 4096 words = 2 ** 12
 FINGERPRINT_BITS = 8
 
-_LIST = Path(__file__).parents[1] / "src/llm_encryptor/data/secret_words.txt"
-WORDS: tuple[str, ...] = tuple(_LIST.read_text(encoding="utf-8").split())
+
+def _letter_code():
+    """The app's own letter code, loaded straight from its file (it needs nothing else)."""
+    path = Path(__file__).parents[1] / "src/llm_encryptor/textcode.py"
+    spec = importlib.util.spec_from_file_location("textcode", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+TEXTCODE = _letter_code()
+# Codebook rows the video shows: the commonest symbols, the ones in the secret, and a rare one.
+CODEBOOK = (" ", "e", "t", "a", "o", "n", "m", "q")
+
+
+def code_of(char: str) -> str:
+    return TEXTCODE.char_bits(char)
 
 # What comes after the opening: the word written, the most slices it may share
 # the window with, and other words the model might plausibly suggest there.
@@ -67,7 +84,19 @@ PLAN: list[tuple[str, int, list[str]]] = [
     (" on", 5, [" at", " can", " could", " else", " even", " ever", " in", " nearby", " near", " out", " sees", " up"]),
     (" land", 5, [" a", " board", " deck", " earth", " ships", " shore", " the", " watch", " boats", " lookout"]),
     (" hears", 5, [" can", " catches", " detects", " even", " finds", " knows", " notices", " sees", " ever"]),
-    (" them", 1, [" it"]),
+    (" them", 4, [" it", " a", " anything", " even", " the", " those", " this", " these", " us", " very"]),
+    (".", 1, ["!"]),
+    (" Scientists", 5, [" Many", " Most", " Nobody", " Researchers", " Some", " The", " They", " We", " Others", " Even"]),
+    (" still", 5, [" are", " believe", " can", " do", " have", " hope", " say", " think", " want", " wonder"]),
+    (" do", 5, [" are", " argue", " cannot", " debate", " hope", " study", " try", " wonder", " work", " don't"]),
+    (" not", 3, [" all", " little", " more", " no", " now", " research", " their", " this"]),
+    (" know", 5, [" fully", " agree", " always", " get", " have", " hear", " quite", " see", " understand", " yet"]),
+    (" what", 5, [" all", " exactly", " how", " if", " much", " the", " why", " whether", " who", " where"]),
+    (" most", 5, [" all", " many", " each", " half", " some", " the", " their", " these", " they", " those"]),
+    (" of", 2, [" calls", " songs", " mean", " say"]),
+    (" the", 4, [" them", " their", " these", " those", " a", " our"]),
+    (" songs", 5, [" calls", " clicks", " melodies", " noises", " notes", " sounds", " tunes", " whales", " voices"]),
+    (" mean", 5, [" are", " express", " do", " say", " sound", " tell", " carry", " convey", " signal"]),
     (".", 1, ["!"]),
 ]
 
@@ -90,11 +119,12 @@ class Step:
     window: tuple[float, float]  # the window on the whole line after this step
     pinned: int  # bits settled after this step
     free: bool  # written after every bit was in: carries nothing
+    after: float  # where the spot is in the window after this step (0..1)
 
 
 @dataclass(frozen=True)
 class Story:
-    numbers: tuple[int, ...]
+    letters: tuple[tuple[str, str], ...]  # every character of the secret and its code
     message: str  # the secret as bits
     stream: str  # the key stream, as long as the message
     locked: str
@@ -135,8 +165,8 @@ def _slices(token: str, wanted_slot: int, count: int, pool: list[str]) -> list[s
 
 def build(seed: int = 3) -> Story:
     rng = random.Random(seed)
-    numbers = tuple(WORDS.index(word) for word in SECRET.split())
-    message = "".join(format(n, f"0{INDEX_BITS}b") for n in numbers)
+    letters = tuple((char, code_of(char)) for char in SECRET)
+    message = "".join(code for _, code in letters)
     key = hashlib.sha256(PASSWORD.encode()).digest()
     stream = _bits(hashlib.sha256(key + b"stream").digest(), len(message))
     locked = "".join(str(int(a) ^ int(b)) for a, b in zip(message, stream))
@@ -172,15 +202,18 @@ def build(seed: int = 3) -> Story:
         dropped = [Option(w, rng.uniform(0.006, 0.03), False, False) for w in others[:2]]
         shown = tuple(sorted(kept + dropped, key=lambda o: -o.p))
         steps.append(
-            Step(token, shown, tuple(slices), slot, float(where), (float(low), float(low + width)), pinned, free)
+            Step(
+                token, shown, tuple(slices), slot, float(where), (float(low), float(low + width)), pinned, free,
+                float((spot - low) / width),
+            )
         )
     assert pinned == total, f"only {pinned} of {total} bits fit; give the plan more words"
-    return Story(numbers, message, stream, locked, fingerprint, payload, float(spot), tuple(steps))
+    return Story(letters, message, stream, locked, fingerprint, payload, float(spot), tuple(steps))
 
 
 if __name__ == "__main__":
     story = build()
     print(story.text)
-    print(story.numbers, story.payload, len(story.payload))
+    print(story.letters, story.payload, len(story.payload))
     for step in story.steps:
         print(f"{step.token!r:12} {len(step.slices)} slot {step.slot} pinned {step.pinned:2} free {step.free} {step.slices}")

@@ -26,21 +26,22 @@ from manim import (
     VGroup,
 )
 
-BG = "#0A0E1A"
-AMBER = "#FFB547"  # the secret, readable
-CYAN = "#3DDCFF"  # locked bits, and the spot they make
-MAGENTA = "#FF4FA0"  # the fingerprint
+# A neutral charcoal ground; each idea keeps one colour all the way through.
+BG = "#0F0F11"
+AMBER = "#FB923C"  # the secret, readable (orange)
+CYAN = "#2DD4BF"  # locked bits, the spot and the window (teal)
+MAGENTA = "#F472B6"  # the fingerprint
 PURPLE = "#A78BFA"  # the AI model
-GOLD = "#FFD166"  # the password and its key stream
+GOLD = "#FACC15"  # the password and its key stream
 GREEN = "#4ADE80"
 RED = "#F87171"
-INK = "#E8ECF4"
-SOFT = "#AAB2C5"
-MUTED = "#6B7280"
-FREE = "#8A93A6"  # words that carry nothing
-PANEL = "#141B2D"
-PANEL_ALT = "#1B2438"
-EDGE = "#2C3752"
+INK = "#F4F4F5"
+SOFT = "#A1A1AA"
+MUTED = "#71717A"
+FREE = "#8B8B93"  # words that carry nothing
+PANEL = "#1B1B1F"
+PANEL_ALT = "#24242A"
+EDGE = "#3F3F46"
 
 SANS = "Avenir Next"
 MONO = "Menlo"
@@ -236,14 +237,20 @@ def lock_icon(color: str = CYAN) -> VGroup:
     return VGroup(shackle, body)
 
 
-def list_rows(words: tuple[str, ...], first: int, count: int = 9) -> VGroup:
-    """``count`` rows of the shared word list, from number ``first`` on."""
-    rows = VGroup()
-    for n, i in enumerate(range(first, first + count)):
-        y = -n * 0.44
-        number = Text(str(i), font=MONO, font_size=24, color=MUTED)
-        number.move_to([0, y, 0]).align_to([0.7, 0, 0], RIGHT)
-        word = Text(words[i], font=SANS, font_size=26, color=INK)
-        word.move_to([0, y, 0]).align_to([1.0, 0, 0], LEFT)
-        rows.add(VGroup(number, word))
-    return rows
+def letter_tile(char: str, size: int = 34) -> VGroup:
+    """One character of the secret in a little box; a space shows as ␣."""
+    text = Text("␣" if char == " " else char, font=MONO, font_size=size, color=AMBER)
+    box = RoundedRectangle(width=0.62, height=0.72, corner_radius=0.1, color=AMBER, stroke_width=2)
+    box.set_fill(AMBER, 0.1)
+    return VGroup(box, text.move_to(box))
+
+
+def masks() -> VGroup:
+    """Background-coloured covers either side of the line: what slides past its ends is out of view."""
+    height = BAR_H + 0.12
+    left = Rectangle(width=2.0, height=height, stroke_width=0).set_fill(BG, 1)
+    right = left.copy()
+    left.move_to([LINE_LEFT - 1.0 - 0.02, BAR_Y, 0])
+    right.move_to([LINE_RIGHT + 1.0 + 0.02, BAR_Y, 0])
+    outline = Rectangle(width=LINE_W, height=BAR_H, color=INK, stroke_width=2.5).move_to([0, BAR_Y, 0])
+    return VGroup(left, right, outline).set_z_index(4)

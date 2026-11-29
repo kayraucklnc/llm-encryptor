@@ -53,6 +53,8 @@ from parts import (
 from story import OPENING, build
 
 LOG = Path(os.environ["EXPLAINER_LOG"]) if os.environ.get("EXPLAINER_LOG") else None
+COVER_LINE = 66  # letters a line of the visible text
+COVER_HEIGHT = 1.75  # so four lines still fit above the bottom of the frame
 MAP_MIN = 0.07  # the window on the little line never gets thinner than this
 
 
@@ -117,9 +119,11 @@ class Base(Scene):
 
     def make_cover(self) -> None:
         """The visible text laid out for the wide bubble, every glyph its own piece."""
-        self.cover = cover_text(self.story.text, width=58).scale_to_fit_width(BUBBLE_W - 0.6)
+        self.cover = cover_text(self.story.text, width=COVER_LINE).scale_to_fit_width(BUBBLE_W - 0.6)
+        if self.cover.height > COVER_HEIGHT:
+            self.cover.scale_to_fit_height(COVER_HEIGHT)
         self.cover.move_to([BUBBLE_LEFT + 0.3 + self.cover.width / 2, BUBBLE_TOP - 0.28 - self.cover.height / 2, 0])
-        lines = textwrap.wrap(" ".join(self.story.text.split()), 58)
+        lines = textwrap.wrap(" ".join(self.story.text.split()), COVER_LINE)
         self.line_ends = list(itertools.accumulate(len(line.replace(" ", "")) for line in lines))
 
     def glyphs(self, piece: int) -> VGroup:
