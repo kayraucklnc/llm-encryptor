@@ -176,7 +176,7 @@ class SecretActs(Base):
         # The fingerprint: a keyed hash of the message.
         mixer = hasher().move_to([1.0, -1.45, 0])
         self.say(
-            f"{tint('3', MAGENTA)} · Fingerprint: mix the message with the password into a short code",
+            f"{tint('2', MAGENTA)} · Fingerprint: mix the message with the password into a short code",
             FadeIn(pill, shift=DOWN * 0.2), FadeIn(tags[0]),
             run_time=0.6,
         )  # fmt: skip
@@ -201,7 +201,7 @@ class SecretActs(Base):
 
         # The lock: flip the bits where the key stream has a 1.
         self.say(
-            f"{tint('4', CYAN)} · Lock: the password also makes a long stream of random-looking bits",
+            f"{tint('3', CYAN)} · Lock: the password also makes a long stream of random-looking bits",
             FadeIn(tags[1]),
             run_time=0.6,
         )
@@ -234,7 +234,7 @@ class SecretActs(Base):
         zero.next_to(bar, DOWN, buff=0.15).align_to(bar, LEFT)
         one.next_to(bar, DOWN, buff=0.15).align_to(bar, RIGHT)
         self.say(
-            f"{tint('5', CYAN)} · Picture a line from 0 to 1: the {len(story.payload)} bits will point to one spot on it",
+            f"{tint('4', CYAN)} · Picture a line from 0 to 1: the {len(story.payload)} bits will point to one spot on it",
             ReplacementTransform(payload, row), FadeIn(bar), FadeIn(zero), FadeIn(one),
             run_time=0.9,
         )  # fmt: skip

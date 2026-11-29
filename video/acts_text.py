@@ -93,7 +93,7 @@ class TextActs(LineActs):
         self.bubble = self.bubble_for(len(self.ranges[0]))
         self.spot.set_z_index(5)
         self.say(
-            f"{tint('6', PURPLE)} · You pick a topic, say whales, and the AI starts writing",
+            f"{tint('5', PURPLE)} · You pick a topic, say whales, and the AI starts writing",
             FadeIn(self.model, scale=0.7), GrowFromCenter(self.bubble), FadeIn(self.clip),
             run_time=0.7,
         )  # fmt: skip
@@ -161,7 +161,7 @@ class TextActs(LineActs):
         phones = VGroup(phone().move_to([-PHONE_X, -0.35, 0]), phone().move_to([PHONE_X, -0.35, 0]))
         gone = (self.model, self.bar, self.clip, self.spot, self.row, self.little, self.window, self.lens, self.map_spot)
         self.say(
-            f"{tint('7', INK)} · Send the text",
+            f"{tint('6', INK)} · Send the text",
             *[FadeOut(m) for m in gone],
             FadeIn(phones), FadeIn(mine),
             Transform(self.bubble, box), Transform(VGroup(*self.cover), small),
@@ -199,7 +199,7 @@ class TextActs(LineActs):
         key = key_icon().scale(0.6).move_to([PHONE_X - 0.7, -3.0, 0])
         brain = model_icon(scale=0.3).move_to([PHONE_X + 0.75, -3.0, 0])
         self.say(
-            f"{tint('8', INK)} · Your friend's app has the same AI and the same password",
+            f"{tint('7', INK)} · Your friend's app has the same AI and the same password",
             FadeIn(key, shift=UP * 0.2), FadeIn(brain, shift=UP * 0.2),
             run_time=0.6, hold=1.4,
         )  # fmt: skip
@@ -270,7 +270,7 @@ class TextActs(LineActs):
             label("fingerprint received", MAGENTA, 20).next_to(fp_at, LEFT, buff=0.3),
         )
         self.say(
-            f"{tint('9', GOLD)} · Unlock: the same password makes the same key stream",
+            f"{tint('8', GOLD)} · Unlock: the same password makes the same key stream",
             FadeOut(self.model), FadeOut(self.bar), FadeOut(self.clip), FadeOut(self.little), FadeOut(self.window),
             FadeOut(self.lens),
             FadeOut(self.bubble), FadeOut(self.cover),
